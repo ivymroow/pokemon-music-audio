@@ -1,51 +1,89 @@
 name: Make embed videos
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: make-videos
+  cancel-in-progress: false
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Download game covers from the site
+
+      - name: Encode missing MP4s in batches
         run: |
-          mkdir covers
-          curl -s https://pokeplayergay.netlify.app/tracks.json -o tracks.json
-          python3 - <<'PY'
-          import json,re,urllib.request
-          for g in {t['game'] for t in json.load(open('tracks.json'))}:
-              slug=re.sub(r'^-+|-+$','',re.sub(r'[^a-z0-9]+','-',g.lower().replace('&','and')))
-              urllib.request.urlretrieve(f'https://pokeplayergay.netlify.app/Icons/games/{slug}.png',f'covers/{slug}.png')
-          PY
-      - name: Encode mp4 for every mp3 (pushes in batches)
-        run: |
-          git config user.name bot
-          git config user.email bot@users.noreply.github.com
-          n=0
-          find . -name '*.mp3' -not -path './.git/*' > list.txt
-          while read -r mp3 <&3; do
-            out="${mp3%.mp3}.mp4"
-            [ -f "$out" ] && continue
-            slug=$(basename "$(dirname "$mp3")")
-            case "$slug" in
-              pokemon-x-and-pokemon-y-*) slug=pokemon-x-and-y ;;
-              pokemon-scarlet-violet-*) slug=pokemon-scarlet-and-violet ;;
-              pokemon-sword-shield-*) slug=pokemon-sword-and-shield ;;
-              pokemon-lets-go-pikachu-*) slug=pokemon-let-s-go-pikachu-and-eevee ;;
-              pokemon-sun-and-pokemon-moon-*) slug=pokemon-sun-and-moon ;;
-              pokemon-rumble-*) slug=pokemon-rumble-series ;;
-            esac
-            [ -f "covers/$slug.png" ] || { curl -s https://pokeplayergay.netlify.app/Icons/default/pokeball.png -o covers/default.png; slug=default; }
-            ffmpeg -nostdin -loglevel error -y -loop 1 -framerate 1 -i "covers/$slug.png" -i "$mp3" \
-              -vf "scale=640:640:force_original_aspect_ratio=decrease,pad=640:640:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p" \
-              -c:v libx264 -tune stillimage -c:a aac -b:a 128k -shortest -movflags +faststart "$out" || continue
-            n=$((n+1))
-            if [ $((n % 200)) -eq 0 ]; then
-              git add -A -- '*.mp4'; git commit -qm "Add embed videos ($n)"; git pull -q --rebase; git push -q
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          count=0
+          find . -type f -name '*.mp3' -not -path './.git/*' | sort | while read -r mp3; do
+            mp4="${mp3%.mp3}.mp4"
+            if [ -f "$mp4" ]; then
+              continue
             fi
-          done 3< list.txt
-          git add -A -- '*.mp4'; git commit -qm "Add embed videos (final)" || true
-          git pull -q --rebase; git push -q
+
+            folder="$(basename "$(dirname "$mp3")")"
+            cover="/tmp/cover.png"
+            case "$folder" in
+              *red-green-blue*) slug="pokemon-red-green-blue-and-yellow" ;;
+              *firered*) slug="pokemon-firered-and-leafgreen" ;;
+              *lets-go*) slug="pokemon-lets-go-pikachu-lets-go-eevee" ;;
+              *gold-silver*) slug="pokemon-gold-silver-and-crystal" ;;
+              *heartgold*) slug="pokemon-heartgold-and-soulsilver" ;;
+              *ruby-sapphire*) slug="pokemon-ruby-sapphire-and-emerald" ;;
+              *omega-ruby*) slug="pokemon-omega-ruby-and-alpha-sapphire" ;;
+              *diamond-pearl*) slug="pokemon-diamond-pearl-and-platinum" ;;
+              *brilliant-diamond*) slug="pokemon-brilliant-diamond-and-shining-pearl" ;;
+              *black-2*) slug="pokemon-black-2-and-white-2" ;;
+              *black-and-white*) slug="pokemon-black-and-white" ;;
+              *x-and-pokemon-y*) slug="pokemon-x-and-y" ;;
+              *legends-z-a*) slug="pokemon-legends-z-a" ;;
+              *sun-and-pokemon-moon*) slug="pokemon-sun-and-moon" ;;
+              *sun-moon-and-ultra*) slug="pokemon-ultra-sun-and-ultra-moon" ;;
+              *sword-shield*) slug="pokemon-sword-and-shield" ;;
+              *legends-arceus*) slug="pokemon-legends-arceus" ;;
+              *scarlet-violet*) slug="pokemon-scarlet-and-violet" ;;
+              *mystery-dungeon*) slug="pokemon-mystery-dungeon-explorers-of-sky" ;;
+              *rumble*) slug="pokemon-rumble-series" ;;
+              *) slug="" ;;
+            esac
+
+            if [ -n "$slug" ]; then
+              curl -fsSL "https://pokeplayergay.netlify.app/Icons/games/${slug}.png" -o "$cover" || \
+              curl -fsSL "https://pokeplayergay.netlify.app/Icons/default/pokeball.png" -o "$cover"
+            else
+              curl -fsSL "https://pokeplayergay.netlify.app/Icons/default/pokeball.png" -o "$cover"
+            fi
+
+            ffmpeg -nostdin -y -loop 1 -i "$cover" -i "$mp3" \
+              -c:v libx264 -tune stillimage -vf "scale=640:640:force_original_aspect_ratio=decrease,pad=640:640:(ow-iw)/2:(oh-ih)/2" \
+              -c:a aac -b:a 128k -pix_fmt yuv420p -shortest "$mp4" || rm -f "$mp4"
+
+            if [ -f "$mp4" ]; then
+              git add -- "$mp4"
+              count=$((count + 1))
+              if [ "$count" -ge 150 ]; then
+                git commit -m "Add embed videos ($count)" || true
+                git pull --rebase -X ours || true
+                git push || true
+                count=0
+              fi
+            fi
+          done
+
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "Add remaining embed videos" || true
+            git pull --rebase -X ours || true
+            git push || true
+          fi
