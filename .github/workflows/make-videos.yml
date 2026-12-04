@@ -30,6 +30,15 @@ jobs:
             out="${mp3%.mp3}.mp4"
             [ -f "$out" ] && continue
             slug=$(basename "$(dirname "$mp3")")
+            case "$slug" in
+              pokemon-x-and-pokemon-y-*) slug=pokemon-x-and-y ;;
+              pokemon-scarlet-violet-*) slug=pokemon-scarlet-and-violet ;;
+              pokemon-sword-shield-*) slug=pokemon-sword-and-shield ;;
+              pokemon-lets-go-pikachu-*) slug=pokemon-let-s-go-pikachu-and-eevee ;;
+              pokemon-sun-and-pokemon-moon-*) slug=pokemon-sun-and-moon ;;
+              pokemon-rumble-*) slug=pokemon-rumble-series ;;
+            esac
+            [ -f "covers/$slug.png" ] || { curl -s https://pokeplayergay.netlify.app/Icons/default/pokeball.png -o covers/default.png; slug=default; }
             ffmpeg -nostdin -loglevel error -y -loop 1 -framerate 1 -i "covers/$slug.png" -i "$mp3" \
               -vf "scale=640:640:force_original_aspect_ratio=decrease,pad=640:640:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p" \
               -c:v libx264 -tune stillimage -c:a aac -b:a 128k -shortest -movflags +faststart "$out" || continue
