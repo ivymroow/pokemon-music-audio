@@ -8,4 +8,5 @@ all soundtrack files are sourced from [khinsider (downloads.khinsider.com)](http
 ## disclaimer
 - i am **not affiliated** with nintendo, game freak, the pokémon company, creatures inc., or any other pokémon developers or publishers.
 - i **do not sell** any of these tracks and **do not accept donations** for the music.
-- this project exists purely for **entertainment and preservation** for pokémon fans, covering mainline games and spin-offs that aren't available on official streaming services.
+- this project exists purely for **entertainment and preservation** for pokémon fans
+- covering mainline games and spin-offs + fan games that aren't available on official streaming services.
